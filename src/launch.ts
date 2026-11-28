@@ -98,7 +98,8 @@ function defaultServeCmd(spec: NodeSpec): string {
   // Only install when something is actually missing: -U vllm pulls gigabytes and
   // costs minutes of GPU session time on every boot.
   const deps = spec.kaggle_model ? "vllm,kagglehub" : "vllm";
-  const ensure = `(python -c "import ${deps}" 2>/dev/null || pip install -q ${deps})`;
+  const install = deps.split(",").join(" ");
+  const ensure = `(python -c "import ${deps}" 2>/dev/null || pip install -q ${install})`;
   if (spec.kaggle_model) {
     // Kaggle-hosted weights: kagglehub downloads them with the session's own API token.
     return (
@@ -392,6 +393,20 @@ async function doStart(targets: string[]) {
       const ok = await waitForNode(spec.id, timeout);
       console.log(ok ? green(`\n✓ ${spec.id} online`) : yellow(`\n! ${spec.id} did not connect in ${timeout}s — continuing`));
       continue;
+    }
+
+    // A live session for this node means a push would stack a duplicate and burn a
+    // GPU slot, which is exactly how the account hits the two-session cap.
+    if (!flags.has("--force")) {
+      const st = await kernelStatus(spec.slug, spec.token);
+      const live = String((st.body as any)?.status ?? "").toLowerCase();
+      if (st.ok && (live === "running" || live === "queued")) {
+        console.log(
+          yellow(`  ${spec.id}: a ${live} session already exists`) +
+            dim("\n  cancel it in the Kaggle Sessions panel, or pass --force to stack another version"),
+        );
+        continue;
+      }
     }
 
     console.log(`\n${bold("queuing")} ${spec.id} ${dim(`→ ${spec.slug}`)}${spec.token ? dim(` · ${spec.token}`) : ""}`);
