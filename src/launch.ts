@@ -139,6 +139,11 @@ function gpuSummary(spec: NodeSpec): string {
   );
 }
 
+/** Kaggle allows two batch GPU sessions, so a second GPU node only ever fights the first. */
+function gpuOwner(specs: NodeSpec[]): NodeSpec | undefined {
+  return specs.find((s) => (s.role ?? "gpu") === "gpu" && s.enable_gpu !== false);
+}
+
 /** nodes.json sorted by `order` minus parked nodes — the CPU worker must be up before the model node. */
 function orderedNodes(): NodeSpec[] {
   return loadNodes()
@@ -269,6 +274,7 @@ function writeArtifacts(spec: NodeSpec, config: Record<string, unknown>) {
 
 async function doPush(targets: string[]) {
   const allSpecs = orderedNodes();
+  const owner = gpuOwner(allSpecs);
   for (const spec of allSpecs) {
     if ((spec.role ?? "gpu") === "gpu") console.log(gpuSummary(spec));
   }
@@ -302,6 +308,11 @@ async function doPush(targets: string[]) {
   for (const spec of specs) {
     if (!wanted.includes(spec.id) && !wanted.includes("all")) continue;
     const isGpu = (spec.role ?? "gpu") === "gpu";
+    // Hard rule: one GPU node only. Anything else is pushed without an accelerator.
+    const gpuForThis = isGpu && (!owner || owner.id === spec.id);
+    if (isGpu && !gpuForThis) {
+      console.log(yellow(`  ${spec.id} stays on CPU — ${owner?.id} owns the GPU`));
+    }
     const config = agentConfig(spec, agentUrl, secret);
     const nb = writeArtifacts(spec, config);
     console.log(`\n${bold(`notebooks/${spec.id}.ipynb`)} written`);
@@ -323,9 +334,11 @@ async function doPush(targets: string[]) {
         slug: spec.slug,
         title: spec.title ?? spec.id,
         text: nb,
-        enableGpu: flags.has("--no-gpu") ? false : (spec.enable_gpu ?? isGpu),
+        enableGpu: gpuForThis && !flags.has("--no-gpu") && (spec.enable_gpu ?? isGpu),
         machineShape:
-          flags.has("--no-gpu") || !(spec.enable_gpu ?? isGpu) ? undefined : gpuPlan(spec).shape,
+          !gpuForThis || flags.has("--no-gpu") || !(spec.enable_gpu ?? isGpu)
+            ? undefined
+            : gpuPlan(spec).shape,
       },
       spec.token,
     );
@@ -368,6 +381,7 @@ async function doStart(targets: string[]) {
   }
   const secret = process.env.NODE_SECRET ?? "";
   const specs = orderedNodes();
+  const owner = gpuOwner(specs);
   const wanted = targets.length ? targets : specs.map((s) => s.id);
   const plan = specs.filter((s) => wanted.includes(s.id) || wanted.includes("all"));
   console.log(bold("\nstart order  ") + plan.map((s) => `${s.order ?? "-"}·${s.id}`).join("  →  "));
@@ -382,6 +396,11 @@ async function doStart(targets: string[]) {
     }
 
     const isGpu = (spec.role ?? "gpu") === "gpu";
+    // Hard rule: one GPU node only. Anything else is pushed without an accelerator.
+    const gpuForThis = isGpu && (!owner || owner.id === spec.id);
+    if (isGpu && !gpuForThis) {
+      console.log(yellow(`  ${spec.id} stays on CPU — ${owner?.id} owns the GPU`));
+    }
     const config = agentConfig(spec, toAgentUrl(h.tunnel.url), secret);
     const nb = writeArtifacts(spec, config);
 
@@ -415,9 +434,11 @@ async function doStart(targets: string[]) {
         slug: spec.slug,
         title: spec.title ?? spec.id,
         text: nb,
-        enableGpu: flags.has("--no-gpu") ? false : (spec.enable_gpu ?? isGpu),
+        enableGpu: gpuForThis && !flags.has("--no-gpu") && (spec.enable_gpu ?? isGpu),
         machineShape:
-          flags.has("--no-gpu") || !(spec.enable_gpu ?? isGpu) ? undefined : gpuPlan(spec).shape,
+          !gpuForThis || flags.has("--no-gpu") || !(spec.enable_gpu ?? isGpu)
+            ? undefined
+            : gpuPlan(spec).shape,
         executionType: flags.has("--no-run") ? "SAVE" : undefined,
       },
       spec.token,
@@ -474,9 +495,15 @@ async function doUp() {
 /** Prints the accelerator plan for every node — works without a running hub. */
 function doPlan() {
   const specs = orderedNodes();
+  const owner = gpuOwner(specs);
   console.log(bold("\nlaunch plan\n"));
   for (const spec of specs) {
     const isGpu = (spec.role ?? "gpu") === "gpu";
+    // Hard rule: one GPU node only. Anything else is pushed without an accelerator.
+    const gpuForThis = isGpu && (!owner || owner.id === spec.id);
+    if (isGpu && !gpuForThis) {
+      console.log(yellow(`  ${spec.id} stays on CPU — ${owner?.id} owns the GPU`));
+    }
     console.log(
       `${spec.id.padEnd(10)} ${(spec.role ?? "gpu").padEnd(8)} order ${String(spec.order ?? "-").padEnd(3)} ${dim(spec.slug)}` +
         (spec.token ? dim(`  ·  ${spec.token}`) : ""),
