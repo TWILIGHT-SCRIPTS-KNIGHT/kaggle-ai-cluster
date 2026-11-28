@@ -61,10 +61,26 @@ GUARD_CATEGORIES: Dict[str, str] = {
 }
 SAFE_ALLOWLIST = ("hello", "hi", "thanks", "thank you", "good morning", "good night")
 
+def _ensure(module: str, package: Optional[str] = None) -> None:
+    """Install a missing dependency instead of dying inside a Kaggle session."""
+    try:
+        __import__(module)
+        return
+    except Exception:
+        print(f"[agent] installing missing dependency: {package or module}", flush=True)
+    try:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", package or module], check=False)
+    except Exception:
+        pass
+
+
+for _mod, _pkg in (("websockets", None), ("requests", None), ("psutil", None), ("tiktoken", None)):
+    _ensure(_mod, _pkg)
+
 try:
     import websockets
 except Exception:  # pragma: no cover
-    print("[agent] missing dependency 'websockets'. Run: !pip install -q websockets")
+    print("[agent] could not install 'websockets' — run: !pip install -q websockets", flush=True)
     raise
 
 try:
@@ -898,11 +914,18 @@ async def main() -> None:
         backoff = min(30.0, backoff * 2)
 
 
-# Notebook cells execute at module level, so this runs on execution of the cell.
-if CFG.get("autostart", True):
+def _run_agent() -> None:
+    """Own event loop in a worker thread — Jupyter already runs one in the main thread."""
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
         log("stopped")
     except Exception:
         traceback.print_exc()
+
+
+if CFG.get("autostart", True):
+    _agent_thread = threading.Thread(target=_run_agent, name="cluster-agent", daemon=False)
+    _agent_thread.start()
+    log("agent thread started — this cell stays alive while the session runs")
+    _agent_thread.join()
