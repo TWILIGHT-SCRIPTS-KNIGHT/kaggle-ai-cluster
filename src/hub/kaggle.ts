@@ -71,6 +71,8 @@ export interface PushRequest {
   enableGpu: boolean;
   machineShape?: string;
   isPrivate?: boolean;
+  /** SAVE stores a version without starting a commit session (bypasses the batch GPU cap). */
+  executionType?: "SAVE" | "RUN";
 }
 
 export async function pushKernel(req: PushRequest, preferredToken?: string): Promise<ApiResult> {
@@ -95,6 +97,7 @@ export async function pushKernel(req: PushRequest, preferredToken?: string): Pro
     categoryIds: [],
   };
   if (req.enableGpu && req.machineShape) payload.machineShape = req.machineShape;
+  if (req.executionType) payload.kernelExecutionType = req.executionType;
   return call("/kernels/push", { method: "POST", body: JSON.stringify(payload) }, preferredToken);
 }
 

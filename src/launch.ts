@@ -375,11 +375,17 @@ async function doStart(targets: string[]) {
         text: nb,
         enableGpu: spec.enable_gpu ?? isGpu,
         machineShape: (spec.enable_gpu ?? isGpu) ? gpuPlan(spec).shape : undefined,
+        executionType: flags.has("--no-run") ? "SAVE" : undefined,
       },
       spec.token,
     );
     if (!res.ok) {
       console.log(red(`  push failed (${res.status}, lane ${res.lane || "none"}): ${JSON.stringify(res.body).slice(0, 220)}`));
+      continue;
+    }
+    if (flags.has("--no-run")) {
+      console.log(green(`  version ${res.body?.versionNumber ?? "?"} saved without running`));
+      console.log(dim(`  open https://www.kaggle.com/code/${spec.slug} and press Run all — an interactive session does not use a batch GPU slot`));
       continue;
     }
     console.log(dim(`  queued on ${res.lane}; waiting for it to dial in`));
@@ -552,6 +558,8 @@ ${bold("kaggle ai cluster")} — one hub, every notebook you own
   bun run push node1            write notebooks/node1_agent_cell.py to paste in
   bun run push node1 --overwrite   replace that notebook entirely (destructive)
   bun run push node1 --gpus=1      plan a single-GPU run (tensor-parallel 1)
+  bun run push node1 --gpus=1 --no-run
+                                save the version only (no batch GPU slot needed)
   bun run status                models, nodes, jobs, ledger, kaggle session states
   bun run compare               tokens/s + VRAM headroom for 2-card vs 1-card runs
   bun run down                  stop the hub and tunnel
