@@ -628,6 +628,15 @@ def server_ready(port: int, timeout: float = 2.0) -> bool:
         return False
 
 
+SERVE: Dict[str, Any] = {
+    "pid": None,
+    "cmd": "",
+    "startedAt": None,
+    "logPath": "/kaggle/working/serve.log",
+    "error": None,
+}
+
+
 def start_server() -> None:
     cmd = str(CFG.get("serve_cmd") or "").strip()
     port = int(CFG.get("serve_port") or 0)
@@ -638,10 +647,41 @@ def start_server() -> None:
         return
     log(f"starting model server: {cmd}")
     try:
-        out = open("/kaggle/working/serve.log", "a")
-        subprocess.Popen(cmd, shell=True, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        out = open(SERVE["logPath"], "a")
+        proc = subprocess.Popen(cmd, shell=True, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+        SERVE.update({"pid": proc.pid, "cmd": cmd, "startedAt": time.time()})
     except Exception as exc:
         log(f"could not start model server: {exc}")
+        SERVE["error"] = str(exc)
+
+
+def serve_status() -> Dict[str, Any]:
+    """What the model server process is doing — pip installing, downloading, loading, or dead."""
+    pid = SERVE.get("pid")
+    alive = False
+    if pid:
+        try:
+            os.kill(int(pid), 0)
+            alive = True
+        except OSError:
+            alive = False
+    tail = ""
+    try:
+        with open(SERVE["logPath"], "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            size = fh.tell()
+            fh.seek(max(0, size - 3000))
+            tail = fh.read().decode("utf-8", "replace")
+    except Exception:
+        pass
+    return {
+        "pid": pid,
+        "alive": alive,
+        "startedAt": SERVE.get("startedAt"),
+        "logPath": SERVE["logPath"],
+        "error": SERVE.get("error"),
+        "tail": tail[-1200:],
+    }
 
 
 def vllm_stats() -> Optional[Dict[str, float]]:
@@ -812,6 +852,7 @@ async def telemetry_loop(ws, hardware: Hardware, store: Optional[ContextStore]) 
             },
             "session": {"startedAt": SESSION_START, "limitSec": int(float(CFG.get("session_hours") or 12) * 3600)},
             "vllm": vllm_stats(),
+            "serve": serve_status() if CFG.get("serve_cmd") else None,
             "role": CFG.get("role"),
             "ups": round(time.time() - SESSION_START, 1),
         }

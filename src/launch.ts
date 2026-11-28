@@ -26,6 +26,8 @@ export interface NodeSpec {
   role?: "gpu" | "storage";
   enable_gpu?: boolean;
   attach_only?: boolean;
+  /** Skipped by plan/push/status — use it to park a node without deleting it from the file. */
+  disabled?: boolean;
   title?: string;
   serve_cmd?: string;
   serve_port?: number;
@@ -93,10 +95,14 @@ function defaultServeCmd(spec: NodeSpec): string {
   const flags =
     `--tensor-parallel-size ${plan.tp} --max-model-len ${ctx} ` +
     `--gpu-memory-utilization ${util} --port ${port}`;
+  // Only install when something is actually missing: -U vllm pulls gigabytes and
+  // costs minutes of GPU session time on every boot.
+  const deps = spec.kaggle_model ? "vllm,kagglehub" : "vllm";
+  const ensure = `(python -c "import ${deps}" 2>/dev/null || pip install -q ${deps})`;
   if (spec.kaggle_model) {
     // Kaggle-hosted weights: kagglehub downloads them with the session's own API token.
     return (
-      `pip install -q -U vllm kagglehub && ` +
+      `${ensure} && ` +
       `M=$(python -c "import kagglehub;print(kagglehub.model_download('${spec.kaggle_model}'))") && ` +
       `python -m vllm.entrypoints.openai.api_server --model "$M" ` +
       `--served-model-name ${spec.model || "guard"} ${flags}`
@@ -104,7 +110,7 @@ function defaultServeCmd(spec: NodeSpec): string {
   }
   const model = spec.model || "meta-llama/Llama-Guard-2-8B";
   return (
-    `bash -lc "pip install -q -U vllm && python -m vllm.entrypoints.openai.api_server ` +
+    `bash -lc "${ensure} && python -m vllm.entrypoints.openai.api_server ` +
     `--model ${model} ${flags}"`
   );
 }
@@ -132,9 +138,11 @@ function gpuSummary(spec: NodeSpec): string {
   );
 }
 
-/** nodes.json sorted by `order` — the CPU worker must be up before the model node. */
+/** nodes.json sorted by `order` minus parked nodes — the CPU worker must be up before the model node. */
 function orderedNodes(): NodeSpec[] {
-  return loadNodes().sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
+  return loadNodes()
+    .filter((n) => !n.disabled)
+    .sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
 }
 
 async function health(): Promise<any | null> {
@@ -314,8 +322,9 @@ async function doPush(targets: string[]) {
         slug: spec.slug,
         title: spec.title ?? spec.id,
         text: nb,
-        enableGpu: spec.enable_gpu ?? isGpu,
-        machineShape: (spec.enable_gpu ?? isGpu) ? gpuPlan(spec).shape : undefined,
+        enableGpu: flags.has("--no-gpu") ? false : (spec.enable_gpu ?? isGpu),
+        machineShape:
+          flags.has("--no-gpu") || !(spec.enable_gpu ?? isGpu) ? undefined : gpuPlan(spec).shape,
       },
       spec.token,
     );
@@ -391,8 +400,9 @@ async function doStart(targets: string[]) {
         slug: spec.slug,
         title: spec.title ?? spec.id,
         text: nb,
-        enableGpu: spec.enable_gpu ?? isGpu,
-        machineShape: (spec.enable_gpu ?? isGpu) ? gpuPlan(spec).shape : undefined,
+        enableGpu: flags.has("--no-gpu") ? false : (spec.enable_gpu ?? isGpu),
+        machineShape:
+          flags.has("--no-gpu") || !(spec.enable_gpu ?? isGpu) ? undefined : gpuPlan(spec).shape,
         executionType: flags.has("--no-run") ? "SAVE" : undefined,
       },
       spec.token,

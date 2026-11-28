@@ -8,6 +8,8 @@
       "role": "gpu",
       "title": "Meta-Llama-Guard-2-8B",
       "attach_only": true,
+      "disabled": true,
+      "//": "Parked until HF_TOKEN is in this notebook's Kaggle secrets. While disabled it is never pushed, so it cannot take the second GPU slot from node3.",
       "order": 2,
       "token": "KAGGLE_API_TOKEN",
       "machine_shape": "NvidiaTeslaT4",
