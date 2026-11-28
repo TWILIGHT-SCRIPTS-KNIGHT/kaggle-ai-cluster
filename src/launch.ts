@@ -19,6 +19,8 @@ export interface NodeSpec {
   gpus?: number;
   /** Gated HF models need HF_TOKEN in the Kaggle session; the agent aborts fast without it. */
   requires_hf_token?: boolean;
+  /** When true and no serve_cmd is set, the agent starts vLLM itself with the right tensor-parallel size. */
+  autoserve?: boolean;
   role?: "gpu" | "storage";
   enable_gpu?: boolean;
   attach_only?: boolean;
@@ -80,15 +82,34 @@ function gpuPlan(spec: NodeSpec): GpuPlan {
   return { shape: spec.machine_shape ?? "NvidiaTeslaT4", gpus, tp: gpus };
 }
 
-function gpuSummary(spec: NodeSpec): string {
+/** vLLM command derived from the card count: tp=2 with two T4s, tp=1 (tighter memory) with one. */
+function defaultServeCmd(spec: NodeSpec): string {
   const plan = gpuPlan(spec);
   const ctx = Number(process.env.CTX_WINDOW ?? 8192);
   const port = Number(process.env.SERVE_PORT ?? 8000);
+  const util = plan.gpus > 1 ? 0.9 : 0.92;
+  const model = spec.model || "meta-llama/Llama-Guard-2-8B";
+  return (
+    `bash -lc "pip install -q -U vllm && python -m vllm.entrypoints.openai.api_server ` +
+    `--model ${model} --tensor-parallel-size ${plan.tp} --max-model-len ${ctx} ` +
+    `--gpu-memory-utilization ${util} --port ${port}"`
+  );
+}
+
+function resolveServeCmd(spec: NodeSpec): string {
+  const explicit = (spec.serve_cmd ?? process.env.SERVE_CMD ?? "").trim();
+  if (explicit) return explicit;
+  return spec.autoserve ? defaultServeCmd(spec) : "";
+}
+
+function gpuSummary(spec: NodeSpec): string {
+  const plan = gpuPlan(spec);
+  const serve = resolveServeCmd(spec);
   return (
     `\n${dim("accelerator")}  ${plan.shape} · ${plan.gpus} GPU(s) · tensor-parallel ${plan.tp}\n` +
-    dim(
-      `  serve: python -m vllm.entrypoints.openai.api_server --model ${spec.model ?? "<model>"} --tensor-parallel-size ${plan.tp} --max-model-len ${ctx} --port ${port}\n`,
-    ) +
+    (serve
+      ? dim(`  serve: ${serve.replace(/^bash -lc "?/, "").replace(/"$/, "")}\n`)
+      : dim("  serve: (none — the notebook must already expose an OpenAI-compatible server)\n")) +
     dim(`  quota: Kaggle bills 1 GPU-hour per clock hour whether you use 1 or 2 T4s — same price, more VRAM\n`)
   );
 }
@@ -160,7 +181,7 @@ function agentConfig(spec: NodeSpec, agentUrl: string, secret: string): Record<s
     gpus: plan.gpus,
     requires_hf_token: spec.requires_hf_token ?? true,
     serve_port: spec.serve_port ?? Number(process.env.SERVE_PORT ?? 8000),
-    serve_cmd: spec.serve_cmd ?? process.env.SERVE_CMD ?? "",
+    serve_cmd: resolveServeCmd(spec),
     ctx_window: Number(process.env.CTX_WINDOW ?? 8192),
   };
 }
