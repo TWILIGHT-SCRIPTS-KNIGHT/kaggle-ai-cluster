@@ -73,6 +73,17 @@ bun run start             # node 2 (storage) first, then node 1 (model)
 
 Open `http://127.0.0.1:8789`, pick a model, chat. `bun run status` prints models, nodes, jobs, ledger and Kaggle session states.
 
+### GPU plan (T4 ×2 first, single GPU later)
+
+Kaggle's `NvidiaTeslaT4` accelerator is delivered as a **T4 ×2 machine** (2 × 16 GB). Quota is billed per clock hour, not per card, so using both T4s costs the same as using one — the second card buys VRAM and throughput, not extra hours.
+
+```bash
+bun run start                 # nodes.json says gpus: 2  → --tensor-parallel-size 2
+bun run push node1 --gpus=1   # plan a single-card run   → --tensor-parallel-size 1
+```
+
+On a single card, an 8B model fits in bf16 (~16 GB) but leaves little room for KV cache; use `--max-model-len 8192` and `--gpu-memory-utilization 0.92`, or 4-bit quantisation. Compare both runs in `bun run status` (tokens/s per node) before deciding.
+
 ### Adding another notebook
 
 Any notebook you own can become a backend. Append it to `nodes.json`:

@@ -9,7 +9,9 @@
       "title": "Meta-Llama-Guard-2-8B",
       "attach_only": true,
       "order": 2,
-      "token": "KAGGLE_API_TOKEN"
+      "token": "KAGGLE_API_TOKEN",
+      "machine_shape": "NvidiaTeslaT4",
+      "gpus": 2
     },
     {
       "id": "node2",

@@ -47,6 +47,7 @@
     "hub": "bun src/hub/index.ts",
     "up": "bun src/launch.ts up",
     "start": "bun src/launch.ts start",
+    "plan": "bun src/launch.ts plan",
     "push": "bun src/launch.ts push",
     "status": "bun src/launch.ts status",
     "down": "bun src/launch.ts down",

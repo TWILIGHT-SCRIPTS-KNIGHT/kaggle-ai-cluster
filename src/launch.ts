@@ -13,6 +13,10 @@ export interface NodeSpec {
   token?: string;
   /** Startup order: lower starts first (storage before the model). */
   order?: number;
+  /** Kaggle accelerator, e.g. NvidiaTeslaT4 (delivered as a T4 x2 machine). */
+  machine_shape?: string;
+  /** How many of the machine's GPUs this node should actually use (1 or 2). */
+  gpus?: number;
   role?: "gpu" | "storage";
   enable_gpu?: boolean;
   attach_only?: boolean;
@@ -57,6 +61,34 @@ function loadNodes(): NodeSpec[] {
       enable_gpu: false,
     },
   ];
+}
+
+/** `--gpus=1` overrides nodes.json without editing it. */
+const gpusFlag = argv.find((a) => a.startsWith("--gpus="))?.split("=")[1];
+
+interface GpuPlan {
+  shape: string;
+  gpus: number;
+  tp: number;
+}
+
+function gpuPlan(spec: NodeSpec): GpuPlan {
+  const requested = Number(gpusFlag ?? spec.gpus ?? 2);
+  const gpus = Math.max(1, Math.min(2, Number.isFinite(requested) ? requested : 2));
+  return { shape: spec.machine_shape ?? "NvidiaTeslaT4", gpus, tp: gpus };
+}
+
+function gpuSummary(spec: NodeSpec): string {
+  const plan = gpuPlan(spec);
+  const ctx = Number(process.env.CTX_WINDOW ?? 8192);
+  const port = Number(process.env.SERVE_PORT ?? 8000);
+  return (
+    `\n${dim("accelerator")}  ${plan.shape} · ${plan.gpus} GPU(s) · tensor-parallel ${plan.tp}\n` +
+    dim(
+      `  serve: python -m vllm.entrypoints.openai.api_server --model ${spec.model ?? "<model>"} --tensor-parallel-size ${plan.tp} --max-model-len ${ctx} --port ${port}\n`,
+    ) +
+    dim(`  quota: Kaggle bills 1 GPU-hour per clock hour whether you use 1 or 2 T4s — same price, more VRAM\n`)
+  );
 }
 
 /** nodes.json sorted by `order` — the CPU worker must be up before the model node. */
@@ -120,8 +152,10 @@ function agentConfig(spec: NodeSpec, agentUrl: string, secret: string): Record<s
       embeddings: true,
     };
   }
+  const plan = gpuPlan(spec);
   return {
     ...base,
+    gpus: plan.gpus,
     serve_port: spec.serve_port ?? Number(process.env.SERVE_PORT ?? 8000),
     serve_cmd: spec.serve_cmd ?? process.env.SERVE_CMD ?? "",
     ctx_window: Number(process.env.CTX_WINDOW ?? 8192),
@@ -170,6 +204,10 @@ function writeArtifacts(spec: NodeSpec, config: Record<string, unknown>) {
 }
 
 async function doPush(targets: string[]) {
+  const allSpecs = orderedNodes();
+  for (const spec of allSpecs) {
+    if ((spec.role ?? "gpu") === "gpu") console.log(gpuSummary(spec));
+  }
   if (!hasCredentials()) {
     console.log(red("KAGGLE_API_TOKEN / KAGGLE_USERNAME missing in .env"));
     process.exit(1);
@@ -191,7 +229,7 @@ async function doPush(targets: string[]) {
   }
 
   const agentUrl = toAgentUrl(publicUrl);
-  const specs = orderedNodes();
+  const specs = allSpecs;
   const storageIds = specs.filter((s) => (s.role ?? "gpu") === "storage").map((s) => s.id);
   const wanted = targets.length ? targets : storageIds;
   console.log(dim(`agent url baked into notebooks: ${agentUrl}`));
@@ -205,6 +243,7 @@ async function doPush(targets: string[]) {
     console.log(`\n${bold(`notebooks/${spec.id}.ipynb`)} written`);
 
     if (isGpu && !flags.has("--overwrite")) {
+      console.log(gpuSummary(spec));
       console.log(
         `${yellow("not pushed")} · your model code stays untouched\n` +
           dim(`  paste notebooks/${spec.id}_agent_cell.py into https://www.kaggle.com/code/${spec.slug}\n`) +
@@ -221,7 +260,7 @@ async function doPush(targets: string[]) {
         title: spec.title ?? spec.id,
         text: nb,
         enableGpu: spec.enable_gpu ?? isGpu,
-        machineShape: (spec.enable_gpu ?? isGpu) ? "NvidiaTeslaT4" : undefined,
+        machineShape: (spec.enable_gpu ?? isGpu) ? gpuPlan(spec).shape : undefined,
       },
       spec.token,
     );
@@ -282,6 +321,7 @@ async function doStart(targets: string[]) {
     const nb = writeArtifacts(spec, config);
 
     if (isGpu && !flags.has("--overwrite")) {
+      console.log(gpuSummary(spec));
       console.log(`\n${yellow("waiting for")} ${bold(spec.id)} ${dim(`(${spec.model ?? ""})`)}`);
       console.log(dim(`  start it yourself: https://www.kaggle.com/code/${spec.slug}`));
       console.log(dim(`  paste notebooks/${spec.id}_agent_cell.py as one cell, then Save & Run All`));
@@ -297,7 +337,7 @@ async function doStart(targets: string[]) {
         title: spec.title ?? spec.id,
         text: nb,
         enableGpu: spec.enable_gpu ?? isGpu,
-        machineShape: (spec.enable_gpu ?? isGpu) ? "NvidiaTeslaT4" : undefined,
+        machineShape: (spec.enable_gpu ?? isGpu) ? gpuPlan(spec).shape : undefined,
       },
       spec.token,
     );
@@ -343,6 +383,21 @@ async function doUp() {
   }
   if (flags.has("--push")) await doPush(positional.slice(1));
   await child.exited;
+}
+
+/** Prints the accelerator plan for every node — works without a running hub. */
+function doPlan() {
+  const specs = orderedNodes();
+  console.log(bold("\nlaunch plan\n"));
+  for (const spec of specs) {
+    const isGpu = (spec.role ?? "gpu") === "gpu";
+    console.log(
+      `${spec.id.padEnd(10)} ${(spec.role ?? "gpu").padEnd(8)} order ${String(spec.order ?? "-").padEnd(3)} ${dim(spec.slug)}` +
+        (spec.token ? dim(`  ·  ${spec.token}`) : ""),
+    );
+    if (isGpu) console.log(gpuSummary(spec));
+  }
+  console.log(dim(`override the card count: bun run plan --gpus=1\n`));
 }
 
 async function doStatus() {
@@ -411,11 +466,13 @@ ${bold("kaggle ai cluster")} — one hub, every notebook you own
 
   bun run up                    hub + tunnel, prints dashboard and agent URLs
   bun run start                 start notebooks in order: storage first, then the model
+  bun run plan                  show the accelerator plan (T4 x2 / single GPU) without a hub
   bun run up -- --push          also push the CPU storage notebook
   bun run push node2            push a storage node
   bun run push all              write every notebook (gpu ones only with --overwrite)
   bun run push node1            write notebooks/node1_agent_cell.py to paste in
   bun run push node1 --overwrite   replace that notebook entirely (destructive)
+  bun run push node1 --gpus=1      plan a single-GPU run (tensor-parallel 1)
   bun run status                models, nodes, jobs, ledger, kaggle session states
   bun run down                  stop the hub and tunnel
   bun run demo                  local demo with mock nodes (no Kaggle)
@@ -427,6 +484,7 @@ ${bold("kaggle ai cluster")} — one hub, every notebook you own
 
 if (cmd === "up") await doUp();
 else if (cmd === "start") await doStart(positional.slice(1));
+else if (cmd === "plan") doPlan();
 else if (cmd === "push") await doPush(positional.slice(1));
 else if (cmd === "status") await doStatus();
 else if (cmd === "down") await doDown();
