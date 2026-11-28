@@ -17,6 +17,8 @@ export interface NodeSpec {
   machine_shape?: string;
   /** How many of the machine's GPUs this node should actually use (1 or 2). */
   gpus?: number;
+  /** Gated HF models need HF_TOKEN in the Kaggle session; the agent aborts fast without it. */
+  requires_hf_token?: boolean;
   role?: "gpu" | "storage";
   enable_gpu?: boolean;
   attach_only?: boolean;
@@ -156,6 +158,7 @@ function agentConfig(spec: NodeSpec, agentUrl: string, secret: string): Record<s
   return {
     ...base,
     gpus: plan.gpus,
+    requires_hf_token: spec.requires_hf_token ?? true,
     serve_port: spec.serve_port ?? Number(process.env.SERVE_PORT ?? 8000),
     serve_cmd: spec.serve_cmd ?? process.env.SERVE_CMD ?? "",
     ctx_window: Number(process.env.CTX_WINDOW ?? 8192),
@@ -413,6 +416,46 @@ function doPlan() {
   console.log(dim(`override the card count: bun run plan --gpus=1\n`));
 }
 
+/** Compares recorded runs by card count (2x T4 vs 1x T4) using the usage table. */
+async function doCompare() {
+  const s = await snapshot();
+  if (!s) {
+    console.log(red("hub not running"));
+    process.exit(1);
+  }
+  const rows: any[] = s.usage ?? [];
+  if (!rows.length) {
+    console.log(
+      bold("\nno per-run usage recorded yet\n") +
+        dim("  the usage table is filled by the hub, one row per request, tagged with the card count\n") +
+        dim("  restart the hub (`bun run down` then `bun run up`) so the new schema is active, then send traffic\n"),
+    );
+    return;
+  }
+  const gb = (mb: number) => `${(mb / 1024).toFixed(1)} GB`;
+  console.log(bold("\ngpus  requests   out tokens   avg tok/s   best tok/s   VRAM free at request   last seen"));
+  for (const r of rows) {
+    console.log(
+      `${String(r.gpus).padEnd(6)}${String(r.requests).padEnd(11)}${String(r.completion).padEnd(13)}` +
+        `${r.avgTps.toFixed(1).padEnd(12)}${r.bestTps.toFixed(1).padEnd(13)}${gb(r.headroomMb).padEnd(23)}${new Date(r.lastTs).toLocaleTimeString("en-GB", { hour12: false })}`,
+    );
+  }
+  const two = rows.find((r) => r.gpus === 2);
+  const one = rows.find((r) => r.gpus === 1);
+  if (two && one) {
+    const speed = one.avgTps > 0 ? (two.avgTps / one.avgTps).toFixed(2) : "n/a";
+    const extra = ((two.headroomMb - one.headroomMb) / 1024).toFixed(1);
+    console.log(
+      bold("\nverdict  ") +
+        `2 cards = ${speed}x the tokens/s of 1 card, with ${extra} GB more VRAM headroom at request time\n` +
+        dim("  same GPU-hours either way (Kaggle bills per clock hour, not per card)"),
+    );
+  } else if (two || one) {
+    console.log(dim(`\nonly ${two ? "2-card" : "1-card"} traffic so far — run the other configuration to compare.`));
+  }
+  console.log();
+}
+
 async function doStatus() {
   const s = await snapshot();
   if (!s) {
@@ -455,9 +498,11 @@ async function doStatus() {
     console.log(bold("\nkaggle sessions"));
     for (const spec of loadNodes()) {
       const st = await kernelStatus(spec.slug, spec.token).catch(() => null);
+      const failure = String(st?.body?.failureMessage ?? "").trim();
       console.log(
         `  ${spec.id.padEnd(10)} ${spec.slug.padEnd(50)} ${String(st?.body?.status ?? "unknown").padEnd(10)} ${dim(st?.lane ?? "")}`,
       );
+      if (failure) console.log(red(`             failed: ${failure.slice(0, 200)}`));
     }
   }
   console.log();
@@ -487,6 +532,7 @@ ${bold("kaggle ai cluster")} — one hub, every notebook you own
   bun run push node1 --overwrite   replace that notebook entirely (destructive)
   bun run push node1 --gpus=1      plan a single-GPU run (tensor-parallel 1)
   bun run status                models, nodes, jobs, ledger, kaggle session states
+  bun run compare               tokens/s + VRAM headroom for 2-card vs 1-card runs
   bun run down                  stop the hub and tunnel
   bun run demo                  local demo with mock nodes (no Kaggle)
 
@@ -498,6 +544,7 @@ ${bold("kaggle ai cluster")} — one hub, every notebook you own
 if (cmd === "up") await doUp();
 else if (cmd === "start") await doStart(positional.slice(1));
 else if (cmd === "plan") doPlan();
+else if (cmd === "compare") await doCompare();
 else if (cmd === "push") await doPush(positional.slice(1));
 else if (cmd === "status") await doStatus();
 else if (cmd === "down") await doDown();

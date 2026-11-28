@@ -11,7 +11,8 @@
       "order": 2,
       "token": "KAGGLE_API_TOKEN",
       "machine_shape": "NvidiaTeslaT4",
-      "gpus": 2
+      "gpus": 2,
+      "requires_hf_token": true
     },
     {
       "id": "node2",

@@ -50,6 +50,7 @@
     "plan": "bun src/launch.ts plan",
     "push": "bun src/launch.ts push",
     "status": "bun src/launch.ts status",
+    "compare": "bun src/launch.ts compare",
     "down": "bun src/launch.ts down",
     "demo": "bun src/dev/demo.ts",
     "check": "bun build src/hub/index.ts src/launch.ts src/dev/mock-node.ts --target=bun --outdir .build-check"

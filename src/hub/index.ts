@@ -127,6 +127,7 @@ function snapshot() {
     ledger: store.ledgerToday(),
     ledgerHistory: store.ledgerAll(12),
     totals,
+    usage: store.usageSummary(),
     jobs: router.snapshot(),
     guardJobs: guard.snapshot(),
     guardRecent: guard.recent.slice(0, 6),

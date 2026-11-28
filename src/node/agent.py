@@ -35,6 +35,7 @@ CFG.setdefault("ctx_window", 8192)
 CFG.setdefault("store_path", "/kaggle/working/context_store.db")
 CFG.setdefault("session_hours", 12)
 CFG.setdefault("embeddings", True)
+CFG.setdefault("requires_hf_token", True)
 CFG.setdefault("remote_model_metrics", True)
 
 SESSION_START = time.time()
@@ -914,6 +915,49 @@ async def main() -> None:
         backoff = min(30.0, backoff * 2)
 
 
+HF_HELP = """
+================================================================================
+ STOPPED BEFORE STARTING THE MODEL: no HuggingFace token in this session.
+--------------------------------------------------------------------------------
+ {model} is a gated model. Without a token vLLM would download for several
+ minutes and then fail, so this cell aborts immediately to protect GPU hours.
+
+ Fix it once, in this order:
+   1. huggingface.co/settings/tokens        -> New token (read)
+   2. huggingface.co/{model}                -> accept the license on that page
+   3. Kaggle, notebook open                 -> Add-ons > Secrets
+      -> New secret:  Label = HF_TOKEN      Value = hf_...
+      -> toggle it ON for this notebook
+   4. re-run this cell (Save & Run All)
+
+ The variable also works as HUGGING_FACE_HUB_TOKEN. If the model is NOT gated,
+ set  "requires_hf_token": false  for this node in nodes.json and repush.
+================================================================================
+"""
+
+
+def preflight_hf_token() -> None:
+    """Fail fast and loudly instead of burning a GPU session on a gated download."""
+    if str(CFG.get("role") or "gpu") != "gpu" or not CFG.get("requires_hf_token", True):
+        return
+    model = str(CFG.get("model") or "")
+    if not model:
+        return
+    token = (
+        os.environ.get("HF_TOKEN")
+        or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+        or os.environ.get("HUGGINGFACE_TOKEN")
+        or ""
+    ).strip()
+    if token:
+        log(f"HF token found (…{token[-4:]}) — starting the model server")
+        return
+    print(HF_HELP.format(model=model), flush=True)
+    raise RuntimeError(
+        f"HF_TOKEN missing — refusing to start the server for gated model {model}. See the banner above."
+    )
+
+
 def _run_agent() -> None:
     """Own event loop in a worker thread — Jupyter already runs one in the main thread."""
     try:
@@ -925,6 +969,7 @@ def _run_agent() -> None:
 
 
 if CFG.get("autostart", True):
+    preflight_hf_token()
     _agent_thread = threading.Thread(target=_run_agent, name="cluster-agent", daemon=False)
     _agent_thread.start()
     log("agent thread started — this cell stays alive while the session runs")

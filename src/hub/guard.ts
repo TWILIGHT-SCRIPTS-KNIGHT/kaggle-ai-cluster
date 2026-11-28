@@ -242,6 +242,20 @@ export class GuardWorker {
       };
 
       this.store.ledgerAdd(gpu.id, promptTokens, completionTokens, 1);
+      const cards = gpu.telemetry?.gpus ?? [];
+      if (cards.length) {
+        this.store.recordUsage({
+          node: gpu.id,
+          model: process.env.MODEL ?? this.reg.modelOf(gpu),
+          gpus: cards.length,
+          vramUsedMb: cards.reduce((a, g) => a + (g.memUsedMb || 0), 0),
+          vramTotalMb: cards.reduce((a, g) => a + (g.memTotalMb || 0), 0),
+          prompt: promptTokens,
+          completion: completionTokens,
+          elapsedMs: Date.now() - started,
+          kind: "guard",
+        });
+      }
       this.store.addTurn(opts.conversationId, "user", opts.text.slice(0, 4000), job.textTokens);
       this.store.addTurn(
         opts.conversationId,

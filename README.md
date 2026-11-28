@@ -82,7 +82,28 @@ bun run start                 # nodes.json says gpus: 2  → --tensor-parallel-s
 bun run push node1 --gpus=1   # plan a single-card run   → --tensor-parallel-size 1
 ```
 
-On a single card, an 8B model fits in bf16 (~16 GB) but leaves little room for KV cache; use `--max-model-len 8192` and `--gpu-memory-utilization 0.92`, or 4-bit quantisation. Compare both runs in `bun run status` (tokens/s per node) before deciding.
+On a single card, an 8B model fits in bf16 (~16 GB) but leaves little room for KV cache; use `--max-model-len 8192` and `--gpu-memory-utilization 0.92`, or 4-bit quantisation.
+
+### HuggingFace token (gated models)
+
+`meta-llama/*` weights are gated. Instead of downloading for minutes and then failing, node 1 **refuses to start** and prints a banner when no token is present:
+
+1. `huggingface.co/settings/tokens` → **New token** (read scope).
+2. Accept the license on the model page (e.g. `huggingface.co/meta-llama/Meta-Llama-Guard-2-8B`).
+3. Kaggle → open the notebook → **Add-ons → Secrets** → **New secret**, label `HF_TOKEN`, value `hf_…`, and attach it to that notebook.
+4. Re-run the cell (`Save & Run All`).
+
+`HUGGING_FACE_HUB_TOKEN` works too. For an ungated model set `"requires_hf_token": false` on that node in `nodes.json`.
+
+### Comparing 2 cards vs 1 card
+
+Every request is recorded in the `usage` table with the card count, so the two runs are directly comparable:
+
+```bash
+bun run compare    # gpus | requests | out tokens | avg tok/s | best tok/s | VRAM free at request
+```
+
+Run the T4 ×2 configuration, send traffic, then `bun run push node1 --gpus=1 --overwrite`, send the same traffic, and compare. Quota is identical either way — the difference is tokens/s and VRAM headroom.
 
 ### Adding another notebook
 

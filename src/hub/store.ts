@@ -68,6 +68,22 @@ CREATE TABLE IF NOT EXISTS ledger (
   PRIMARY KEY (day, node)
 );
 
+CREATE TABLE IF NOT EXISTS usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  node TEXT NOT NULL,
+  model TEXT,
+  gpus INTEGER NOT NULL,
+  vram_used_mb REAL,
+  vram_total_mb REAL,
+  prompt INTEGER NOT NULL,
+  completion INTEGER NOT NULL,
+  elapsed_ms INTEGER NOT NULL,
+  tok_per_sec REAL NOT NULL,
+  kind TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_usage_gpus ON usage(gpus, ts DESC);
+
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   ts INTEGER NOT NULL,
@@ -154,6 +170,72 @@ export class Store {
     return this.db
       .query("SELECT * FROM ledger ORDER BY day DESC, node ASC LIMIT ?")
       .all(limit) as LedgerRow[];
+  }
+
+  recordUsage(row: {
+    node: string;
+    model?: string;
+    gpus: number;
+    vramUsedMb?: number;
+    vramTotalMb?: number;
+    prompt: number;
+    completion: number;
+    elapsedMs: number;
+    kind: string;
+  }): void {
+    const seconds = Math.max(0.001, row.elapsedMs / 1000);
+    this.db
+      .query(
+        `INSERT INTO usage (ts, node, model, gpus, vram_used_mb, vram_total_mb, prompt, completion, elapsed_ms, tok_per_sec, kind)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        Date.now(),
+        row.node,
+        row.model ?? "",
+        Math.max(0, row.gpus),
+        row.vramUsedMb ?? 0,
+        row.vramTotalMb ?? 0,
+        row.prompt,
+        row.completion,
+        row.elapsedMs,
+        row.completion / seconds,
+        row.kind,
+      );
+  }
+
+  /** Aggregates by card count so a 2x T4 run and a 1x T4 run can be compared. */
+  usageSummary(): {
+    gpus: number;
+    requests: number;
+    prompt: number;
+    completion: number;
+    avgTps: number;
+    bestTps: number;
+    headroomMb: number;
+    totalVramMb: number;
+    lastTs: number;
+  }[] {
+    const rows = this.db
+      .query(
+        `SELECT gpus, COUNT(*) AS requests, COALESCE(SUM(prompt),0) AS prompt, COALESCE(SUM(completion),0) AS completion,
+                COALESCE(AVG(tok_per_sec),0) AS avg_tps, COALESCE(MAX(tok_per_sec),0) AS best_tps,
+                COALESCE(MIN(CASE WHEN vram_total_mb > 0 THEN vram_total_mb - vram_used_mb END),0) AS headroom,
+                COALESCE(MAX(vram_total_mb),0) AS vram_total, MAX(ts) AS last_ts
+         FROM usage GROUP BY gpus ORDER BY gpus DESC`,
+      )
+      .all() as any[];
+    return rows.map((r) => ({
+      gpus: r.gpus,
+      requests: r.requests,
+      prompt: r.prompt,
+      completion: r.completion,
+      avgTps: Number(r.avg_tps),
+      bestTps: Number(r.best_tps),
+      headroomMb: Number(r.headroom),
+      totalVramMb: Number(r.vram_total),
+      lastTs: r.last_ts,
+    }));
   }
 
   totals(): { prompt: number; completion: number; requests: number; chunks: number; turns: number } {

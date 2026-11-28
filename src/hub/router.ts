@@ -151,6 +151,20 @@ export class Router {
 
       // 3. Account + persist.
       this.store.ledgerAdd(gpu.id, usage.prompt_tokens, usage.completion_tokens, 1);
+      const cards = gpu.telemetry?.gpus ?? [];
+      if (cards.length) {
+        this.store.recordUsage({
+          node: gpu.id,
+          model: opts.model ?? this.reg.modelOf(gpu),
+          gpus: cards.length,
+          vramUsedMb: cards.reduce((a, g) => a + (g.memUsedMb || 0), 0),
+          vramTotalMb: cards.reduce((a, g) => a + (g.memTotalMb || 0), 0),
+          prompt: usage.prompt_tokens,
+          completion: usage.completion_tokens,
+          elapsedMs: Date.now() - started,
+          kind: "chat",
+        });
+      }
       this.store.addTurn(opts.conversationId, "user", lastUser, estimateTokens(lastUser));
       this.store.addTurn(opts.conversationId, "assistant", text, usage.completion_tokens);
       // Mirror the turn into the storage node so its recall index keeps growing.
