@@ -409,3 +409,28 @@ $("copy-tunnel").addEventListener("click", () => {
   const url = latest?.tunnel?.url;
   if (url) navigator.clipboard?.writeText(url);
 });
+
+/* ------------------------------------------------------------------- start */
+
+$("start-cluster").addEventListener("click", async () => {
+  const btn = $("start-cluster");
+  const state = $("start-state");
+  btn.disabled = true;
+  btn.textContent = "starting…";
+  state.textContent = "pushing nodes";
+  state.classList.remove("bad");
+  try {
+    const res = await fetch("/api/start", { method: "POST" });
+    if (res.status === 404) throw new Error("hub runs old code — restart it to enable this button");
+    const body = await res.json();
+    const tail = (body.output || body.error || "").trim().split("\n").filter(Boolean).pop() || "done";
+    state.textContent = body.ok ? "queued" : `failed · ${tail.slice(0, 60)}`;
+    if (!body.ok) state.classList.add("bad");
+  } catch (err) {
+    state.textContent = err.message;
+    state.classList.add("bad");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "start cluster";
+  }
+});

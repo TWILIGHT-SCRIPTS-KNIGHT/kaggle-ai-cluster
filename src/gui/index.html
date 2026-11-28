@@ -30,6 +30,10 @@
     <main class="grid">
       <div class="col">
         <h2>nodes</h2>
+        <div class="row between startbar">
+          <button id="start-cluster" title="Push every enabled node to Kaggle">start cluster</button>
+          <span class="pill" id="start-state">idle</span>
+        </div>
         <div id="nodes" class="nodes"><p class="empty">waiting for a node to connect…</p></div>
 
         <h2>active jobs</h2>

@@ -381,6 +381,46 @@ async function handleOpenAI(req: Request): Promise<Response> {
   });
 }
 
+/* ----------------------------------------------------------------- auto start */
+
+let starting = false;
+
+/** Dashboard button: push every enabled node through the launcher. */
+async function handleStart(req: Request): Promise<Response> {
+  const origin = req.headers.get("origin");
+  if (origin && !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(origin)) {
+    return Response.json({ ok: false, error: "cross-origin start refused" }, { status: 403 });
+  }
+  if (starting) {
+    return Response.json({ ok: false, running: true, error: "a start is already in progress" }, { status: 409 });
+  }
+  starting = true;
+  store.log("info", "dashboard requested a cluster start");
+  try {
+    const proc = Bun.spawn(["bun", join(ROOT, "src", "launch.ts"), "push"], {
+      cwd: ROOT,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env },
+    });
+    const timer = setTimeout(() => proc.kill(), 180_000);
+    const [out, err] = await Promise.all([
+      new Response(proc.stdout as ReadableStream).text(),
+      new Response(proc.stderr as ReadableStream).text(),
+    ]);
+    const code = await proc.exited;
+    clearTimeout(timer);
+    const output = `${out}${err}`.trim();
+    store.log(code === 0 ? "info" : "warn", `start finished · exit ${code}`);
+    return Response.json({ ok: code === 0, code, output: output.slice(-4000) });
+  } catch (error) {
+    store.log("error", `start failed: ${(error as Error).message}`);
+    return Response.json({ ok: false, error: (error as Error).message }, { status: 500 });
+  } finally {
+    starting = false;
+  }
+}
+
 async function handleGui(req: Request): Promise<Response> {
   const { pathname } = new URL(req.url);
 
@@ -426,6 +466,7 @@ async function handleGui(req: Request): Promise<Response> {
     });
   }
   if (pathname === "/v1/chat/completions" && req.method === "POST") return handleOpenAI(req);
+  if (pathname === "/api/start" && req.method === "POST") return handleStart(req);
   if (pathname === "/api/shutdown" && req.method === "POST") {
     store.log("warn", "shutdown requested");
     tunnelHandle?.stop();

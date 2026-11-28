@@ -289,3 +289,6 @@ select {
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .col.wide { grid-column: auto; }
 }
+
+.startbar { margin: 0 0 10px; align-items: center; }
+.pill.bad { color: #ff8b8b; border-color: #5a2b2b; }
