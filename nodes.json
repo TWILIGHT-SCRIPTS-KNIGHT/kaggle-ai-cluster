@@ -16,6 +16,20 @@
       "autoserve": true
     },
     {
+      "id": "node3",
+      "slug": "twilightznightz/kaggle-ai-guard-node",
+      "model": "llama-guard-3.2",
+      "kaggle_model": "metaresearch/llama-guard-3.2/transformers/1b",
+      "role": "gpu",
+      "title": "Kaggle AI Guard Node",
+      "order": 3,
+      "token": "KAGGLE_API_TOKEN_2",
+      "machine_shape": "NvidiaTeslaT4",
+      "gpus": 1,
+      "requires_hf_token": false,
+      "autoserve": true
+    },
+    {
       "id": "node2",
       "slug": "twilightznightz/kaggle-ai-context-store",
       "model": "",

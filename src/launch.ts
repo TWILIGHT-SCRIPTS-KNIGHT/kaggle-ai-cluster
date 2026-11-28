@@ -19,6 +19,8 @@ export interface NodeSpec {
   gpus?: number;
   /** Gated HF models need HF_TOKEN in the Kaggle session; the agent aborts fast without it. */
   requires_hf_token?: boolean;
+  /** Kaggle-hosted weights (owner/model/framework/variation) — downloaded with kagglehub, no HF token. */
+  kaggle_model?: string;
   /** When true and no serve_cmd is set, the agent starts vLLM itself with the right tensor-parallel size. */
   autoserve?: boolean;
   role?: "gpu" | "storage";
@@ -85,26 +87,42 @@ function gpuPlan(spec: NodeSpec): GpuPlan {
 /** vLLM command derived from the card count: tp=2 with two T4s, tp=1 (tighter memory) with one. */
 function defaultServeCmd(spec: NodeSpec): string {
   const plan = gpuPlan(spec);
-  const ctx = Number(process.env.CTX_WINDOW ?? 8192);
+  const ctx = Number(process.env.CTX_WINDOW ?? (spec.kaggle_model ? 4096 : 8192));
   const port = Number(process.env.SERVE_PORT ?? 8000);
   const util = plan.gpus > 1 ? 0.9 : 0.92;
+  const flags =
+    `--tensor-parallel-size ${plan.tp} --max-model-len ${ctx} ` +
+    `--gpu-memory-utilization ${util} --port ${port}`;
+  if (spec.kaggle_model) {
+    // Kaggle-hosted weights: kagglehub downloads them with the session's own API token.
+    return (
+      `pip install -q -U vllm kagglehub && ` +
+      `M=$(python -c "import kagglehub;print(kagglehub.model_download('${spec.kaggle_model}'))") && ` +
+      `python -m vllm.entrypoints.openai.api_server --model "$M" ` +
+      `--served-model-name ${spec.model || "guard"} ${flags}`
+    );
+  }
   const model = spec.model || "meta-llama/Llama-Guard-2-8B";
   return (
     `bash -lc "pip install -q -U vllm && python -m vllm.entrypoints.openai.api_server ` +
-    `--model ${model} --tensor-parallel-size ${plan.tp} --max-model-len ${ctx} ` +
-    `--gpu-memory-utilization ${util} --port ${port}"`
+    `--model ${model} ${flags}"`
   );
 }
 
 function resolveServeCmd(spec: NodeSpec): string {
-  const explicit = (spec.serve_cmd ?? process.env.SERVE_CMD ?? "").trim();
-  if (explicit) return explicit;
-  return spec.autoserve ? defaultServeCmd(spec) : "";
+  // Per-node command wins, then the node's own derived command, and only then the
+  // global SERVE_CMD env default — a stale global must not override autoserve.
+  const perNode = (spec.serve_cmd ?? "").trim();
+  if (perNode) return perNode;
+  if (spec.autoserve) return defaultServeCmd(spec);
+  return (process.env.SERVE_CMD ?? "").trim();
 }
 
 function gpuSummary(spec: NodeSpec): string {
   const plan = gpuPlan(spec);
   const serve = resolveServeCmd(spec);
+  const staleGlobal = !spec.serve_cmd && !spec.autoserve && process.env.SERVE_CMD;
+  void staleGlobal;
   return (
     `\n${dim("accelerator")}  ${plan.shape} · ${plan.gpus} GPU(s) · tensor-parallel ${plan.tp}\n` +
     (serve
