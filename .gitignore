@@ -1,0 +1,25 @@
+# secrets — never commit
+.env
+.env.local
+.env.*.local
+
+# runtime state (sqlite db, downloaded cloudflared, logs)
+state/
+*.log
+
+# generated notebooks (contain NODE_SECRET)
+notebooks/
+
+# local tooling markers
+.freebuff/
+
+# chat attachments and build artefacts
+.cloud-attachments/
+.build-check/
+node_modules/
+.DS_Store
+Thumbs.db
+
+# python bytecode
+__pycache__/
+*.pyc

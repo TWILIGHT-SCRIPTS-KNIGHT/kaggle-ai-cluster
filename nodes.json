@@ -1,0 +1,25 @@
+{
+  "//": "Every Kaggle notebook you own. role=gpu nodes are chat backends; role=storage is the CPU worker. attach_only nodes are never overwritten by `bun run push`. token: which env var holds that node's Kaggle token (falls back to KAGGLE_API_TOKEN).",
+  "nodes": [
+    {
+      "id": "node1",
+      "slug": "twilightznightz/meta-llama-guard-2-8b",
+      "model": "meta-llama/Llama-Guard-2-8B",
+      "role": "gpu",
+      "title": "Meta-Llama-Guard-2-8B",
+      "attach_only": true,
+      "order": 2,
+      "token": "KAGGLE_API_TOKEN"
+    },
+    {
+      "id": "node2",
+      "slug": "twilightznightz/kaggle-ai-context-store",
+      "model": "",
+      "role": "storage",
+      "enable_gpu": false,
+      "order": 1,
+      "title": "Kaggle AI Context Store",
+      "token": "KAGGLE_API_TOKEN_2"
+    }
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "name": "kaggle-ai-cluster",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "Turn several free Kaggle notebooks into one AI cluster: a local hub, a live hardware/progress dashboard, multi-model chat, a CPU worker node, and OpenAI-compatible endpoints over a single outbound tunnel.",
+  "keywords": [
+    "kaggle",
+    "notebooks",
+    "gpu",
+    "llm",
+    "llama-guard",
+    "inference",
+    "tunnel",
+    "cloudflared",
+    "telemetry",
+    "monitoring",
+    "bun",
+    "openai-compatible",
+    "moderation"
+  ],
+  "license": "MIT",
+  "author": {
+    "name": "Twilight-Scripts-Knight",
+    "url": "https://github.com/TWILIGHT-SCRIPTS-KNIGHT"
+  },
+  "homepage": "https://github.com/TWILIGHT-SCRIPTS-KNIGHT/kaggle-ai-cluster#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TWILIGHT-SCRIPTS-KNIGHT/kaggle-ai-cluster.git"
+  },
+  "bugs": {
+    "url": "https://github.com/TWILIGHT-SCRIPTS-KNIGHT/kaggle-ai-cluster/issues"
+  },
+  "engines": {
+    "bun": ">=1.1.0"
+  },
+  "files": [
+    "src",
+    "nodes.json",
+    "start.cmd",
+    "README.md",
+    "SECURITY.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "hub": "bun src/hub/index.ts",
+    "up": "bun src/launch.ts up",
+    "start": "bun src/launch.ts start",
+    "push": "bun src/launch.ts push",
+    "status": "bun src/launch.ts status",
+    "down": "bun src/launch.ts down",
+    "demo": "bun src/dev/demo.ts",
+    "check": "bun build src/hub/index.ts src/launch.ts src/dev/mock-node.ts --target=bun --outdir .build-check"
+  }
+}

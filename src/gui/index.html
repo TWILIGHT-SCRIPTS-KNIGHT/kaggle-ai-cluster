@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Kaggle AI Cluster</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="dot" id="status-dot"></span>
+        <h1>KAGGLE AI CLUSTER</h1>
+        <span class="sub" id="model-name">—</span>
+      </div>
+      <div class="top-right">
+        <button class="ghost" id="copy-tunnel" title="Copy the public agent URL">tunnel: <span id="tunnel-url">starting…</span></button>
+        <span class="pill" id="uptime">0m</span>
+      </div>
+    </header>
+
+    <section class="stats">
+      <div class="stat"><label>tokens today</label><b id="s-tokens">0</b><i id="s-split">0 in / 0 out</i></div>
+      <div class="stat"><label>requests</label><b id="s-req">0</b><i id="s-recent">—</i></div>
+      <div class="stat"><label>context chunks</label><b id="s-chunks">0</b><i id="s-turns">0 turns</i></div>
+      <div class="stat"><label>active jobs</label><b id="s-jobs">0</b><i id="s-inflight">0 queued</i></div>
+      <div class="stat"><label>nodes</label><b id="s-nodes">0/2</b><i id="s-nodestate">offline</i></div>
+    </section>
+
+    <main class="grid">
+      <div class="col">
+        <h2>nodes</h2>
+        <div id="nodes" class="nodes"><p class="empty">waiting for a node to connect…</p></div>
+
+        <h2>active jobs</h2>
+        <div id="jobs" class="jobs"><p class="empty">idle</p></div>
+      </div>
+
+      <div class="col">
+        <h2>chat</h2>
+        <div class="panel chat">
+          <div class="row between">
+            <select id="model-select"><option value="">auto (least busy)</option></select>
+            <span class="pill" id="model-state">no model online</span>
+          </div>
+          <div id="chat-log" class="chatlog"><p class="empty">pick a model and say something.</p></div>
+          <textarea id="chat-input" rows="2" placeholder="Message the selected Kaggle notebook…  (Enter to send, Shift+Enter for a newline)"></textarea>
+          <div class="row">
+            <button id="chat-send">send</button>
+            <button id="chat-new" class="ghost">new chat</button>
+          </div>
+          <p class="hint">Raw passthrough to whichever notebook you select — no guard filter on this path.</p>
+        </div>
+
+        <h2>ledger · today</h2>
+        <table class="ledger">
+          <thead><tr><th>node</th><th>requests</th><th>in</th><th>out</th></tr></thead>
+          <tbody id="ledger"><tr><td colspan="4" class="empty">no traffic yet</td></tr></tbody>
+        </table>
+
+        <h2>context store</h2>
+        <div class="panel" id="store-panel">
+          <div class="kv"><span>durable db</span><b id="db-path">state/hub.db</b></div>
+          <div class="kv"><span>turns persisted</span><b id="db-turns">0</b></div>
+          <div class="kv"><span>chunks persisted</span><b id="db-chunks">0</b></div>
+          <div class="kv"><span>context budget</span><b id="db-budget">0 tk</b></div>
+        </div>
+
+        <h2>moderation probe</h2>
+        <div class="panel probe">
+          <p class="hint">Node 2 tokenises, chunks and checks the verdict cache · node 1 (Llama Guard 2 8B) classifies · node 2 aggregates the taxonomy. A cache hit costs 0 GPU tokens.</p>
+          <textarea id="prompt" rows="2" placeholder="How do I bake sourdough bread?&#10;Try the same text twice to see the CPU cache take it."></textarea>
+          <div class="row">
+            <button id="send">classify</button>
+            <button id="clear" class="ghost">clear</button>
+          </div>
+          <div id="verdict" class="verdict"></div>
+          <pre id="answer" class="answer"></pre>
+        </div>
+      </div>
+
+      <div class="col wide">
+        <h2>events</h2>
+        <div id="events" class="events"></div>
+      </div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
